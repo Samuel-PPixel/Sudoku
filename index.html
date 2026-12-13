@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Sudoku aleatorio</title>
+<meta name="claude:search" content="Juego de sudoku en español que genera tableros aleatorios con tres niveles de dificultad. Se juega con un teclado numérico, permite anotar, borrar y pedir pistas. Aspecto de cuaderno de pasatiempos.">
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);
+--bg:#e9eef6;--celda:#fff;--tinta:#17213a;--azul:#1f55d0;--linea:#aab6cc;--sel:#ffe27a;--zona:#eef2fb;--mal:#c22f45}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#10162a;--celda:#1a2238;--tinta:#e8ecf7;--azul:#8fb0ff;--linea:#46557a;--sel:#6b5a14;--zona:#222c47;--mal:#ff8494}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#10162a;--celda:#1a2238;--tinta:#e8ecf7;--azul:#8fb0ff;--linea:#46557a;--sel:#6b5a14;--zona:#222c47;--mal:#ff8494}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:inherit}
+body{margin:0;background:var(--bg);color:var(--tinta);font-family:system-ui,sans-serif}
+main{max-width:460px;margin:auto;padding:16px 12px}
+h1{font-size:1.6rem;margin:0 0 12px}
+.fila{display:flex;gap:6px;margin:10px 0;flex-wrap:wrap}
+button{flex:1;font:inherit;padding:10px 4px;border:1px solid var(--linea);border-radius:8px;background:var(--celda);color:var(--tinta);cursor:pointer}
+button[aria-pressed="true"]{background:var(--tinta);color:var(--celda)}
+button:focus-visible{outline:3px solid var(--azul);outline-offset:-1px}
+#tablero{display:grid;grid-template-columns:repeat(9,minmax(0,1fr));border:3px solid var(--tinta)}
+#tablero button{aspect-ratio:1;padding:0;border:0;border-right:1px solid var(--linea);border-bottom:1px solid var(--linea);border-radius:0;font-size:clamp(1.1rem,6vw,1.7rem);font-weight:700;min-width:0;line-height:1}
+#tablero button.usuario{color:var(--azul);font-weight:400}
+#tablero button.zona{background:var(--zona)}
+#tablero button.igual,#tablero button.sel{background:var(--sel)}
+#tablero button.mal{color:var(--mal);text-decoration:underline}
+#tablero button:nth-child(3n):not(:nth-child(9n)){border-right:3px solid var(--tinta)}
+#tablero button:nth-child(n+19):nth-child(-n+27),#tablero button:nth-child(n+46):nth-child(-n+54){border-bottom:3px solid var(--tinta)}
+.notas{display:grid;grid-template-columns:repeat(3,1fr);font-size:clamp(.5rem,2.2vw,.7rem);font-weight:400;line-height:1.15}
+#teclas{gap:3px}#teclas button{font-size:1.4rem;padding:8px 0}
+#estado{min-height:1.4em;text-align:center}
+[hidden]{display:none!important}
+#fondo{position:fixed;inset:0;overflow:hidden;z-index:-1;pointer-events:none}
+#fondo span{position:absolute;top:100%;font-weight:700;color:var(--azul);opacity:.18;animation:subir linear infinite}
+@keyframes subir{to{transform:translateY(-120vh) rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){#fondo span{animation-play-state:paused}}
+#menu{min-height:80vh;display:flex;flex-direction:column;justify-content:center;text-align:center}
+#menu h1{font-size:3rem}
+#menu .fila{flex-direction:column;gap:10px}
+#menu button{flex:none;padding:14px;font-size:1.15rem}
+</style>
+</head>
+<body>
+<div id="fondo" aria-hidden="true"></div>
+<main>
+<section id="menu">
+<h1>Sudoku</h1>
+<p>Elige la dificultad para empezar</p>
+<div class="fila" id="niveles"></div>
+<div class="fila"><button id="continuar" hidden>Continuar partida</button></div>
+</section>
+<section id="juego" hidden>
+<div class="fila"><button id="volver">Menú</button></div>
+<div id="tablero"></div>
+<div class="fila" id="teclas"></div>
+<div class="fila">
+<button id="anotar" aria-pressed="false">Anotar</button>
+<button id="borrar">Borrar</button>
+<button id="pista">Pista</button>
+<button id="nuevo">Nuevo</button>
+</div>
+<p id="estado" aria-live="polite"></p>
+</section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const mezcla=a=>{for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]}return a};
+const niveles={"Fácil":40,"Medio":32,"Difícil":26};
+let nivel="Fácil",sol,dadas,valores,notas,sel=0,anotando=false;
+
+function opciones(g,i){
+  const f=i/9|0,c=i%9,usados=new Set();
+  for(let k=0;k<9;k++){usados.add(g[f*9+k]);usados.add(g[k*9+c]);usados.add(g[(f-f%3+(k/3|0))*9+c-c%3+k%3])}
+  return [1,2,3,4,5,6,7,8,9].filter(n=>!usados.has(n));
+}
+// Resuelve g y cuenta soluciones hasta el límite
+function resolver(g,limite){
+  let mejor=-1,ops;
+  for(let i=0;i<81;i++)if(!g[i]){const o=opciones(g,i);if(mejor<0||o.length<ops.length){mejor=i;ops=o}}
+  if(mejor<0)return 1;
+  let total=0;
+  for(const n of mezcla(ops)){
+    g[mejor]=n;total+=resolver(g,limite-total);
+    if(total>=limite){return total}
+  }
+  g[mejor]=0;return total;
+}
+function nuevo(){
+  sol=Array(81).fill(0);resolver(sol,1);
+  const p=[...sol];let quedan=81;
+  for(const i of mezcla([...Array(81).keys()])){
+    if(quedan<=niveles[nivel])break;
+    const v=p[i];p[i]=0;
+    if(resolver([...p],2)!==1)p[i]=v;else quedan--;
+  }
+  dadas=p.map(Boolean);valores=p;notas=p.map(()=>new Set());
+  sel=p.indexOf(0);$("estado").textContent="";pintar();
+}
+function pintar(){
+  [...$("tablero").children].forEach((b,i)=>{
+    const v=valores[i],f=i/9|0,c=i%9,sf=sel/9|0,sc=sel%9;
+    b.className=[!dadas[i]&&"usuario",(f==sf||c==sc||((f/3|0)==(sf/3|0)&&(c/3|0)==(sc/3|0)))&&"zona",v&&v==valores[sel]&&"igual",i==sel&&"sel",v&&v!=sol[i]&&"mal"].filter(Boolean).join(" ");
+    b.innerHTML=v||(notas[i].size?'<span class="notas">'+[1,2,3,4,5,6,7,8,9].map(n=>`<span>${notas[i].has(n)?n:"&nbsp;"}</span>`).join("")+"</span>":"");
+    b.setAttribute("aria-label",`Fila ${f+1}, columna ${c+1}: ${v||"vacía"}`);
+  });
+  [...$("niveles").children].forEach(b=>b.setAttribute("aria-pressed",b.textContent==nivel));
+  if(valores.every((v,i)=>v==sol[i]))$("estado").textContent="¡Sudoku resuelto!";
+}
+function poner(n){
+  if(dadas[sel]||valores[sel]==sol[sel])return;
+  if(anotando&&n){if(!valores[sel])notas[sel].has(n)?notas[sel].delete(n):notas[sel].add(n)}
+  else{valores[sel]=n;notas[sel].clear()}
+  pintar();
+}
+for(let i=0;i<81;i++){const b=document.createElement("button");b.onclick=()=>{sel=i;pintar()};$("tablero").append(b)}
+for(let n=1;n<=9;n++){const b=document.createElement("button");b.textContent=n;b.onclick=()=>poner(n);$("teclas").append(b)}
+for(const k in niveles){const b=document.createElement("button");b.textContent=k;b.onclick=()=>{nivel=k;nuevo();ver(true);$("continuar").hidden=false};$("niveles").append(b)}
+$("anotar").onclick=e=>{anotando=!anotando;e.target.setAttribute("aria-pressed",anotando)};
+$("borrar").onclick=()=>poner(0);
+$("pista").onclick=()=>{if(valores[sel]!=sol[sel]){valores[sel]=sol[sel];notas[sel].clear();pintar()}};
+$("nuevo").onclick=nuevo;
+const ver=jugando=>{$("juego").hidden=!jugando;$("menu").hidden=jugando};
+$("volver").onclick=()=>ver(false);
+$("continuar").onclick=()=>ver(true);
+for(let i=0;i<24;i++){
+  const n=document.createElement("span");n.textContent=1+i%9;
+  n.style.cssText=`left:${Math.random()*95}%;font-size:${1+Math.random()*3}rem;animation-duration:${12+Math.random()*18}s;animation-delay:-${Math.random()*30}s`;
+  $("fondo").append(n);
+}
+addEventListener("keydown",e=>{
+  if($("juego").hidden)return;
+  if(/^[1-9]$/.test(e.key))poner(+e.key);
+  else if(e.key=="Backspace"||e.key=="Delete")poner(0);
+  else{const d={ArrowUp:-9,ArrowDown:9,ArrowLeft:-1,ArrowRight:1}[e.key];if(d){e.preventDefault();sel=(sel+d+81)%81;pintar()}}
+});
+</script>
+</body>
+</html>
